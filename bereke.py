@@ -276,6 +276,7 @@ for category, dishes in MENU.items():
             "composition": DISH_DETAILS.get(
                 item_id, "Курамы көрсөтүлгөн эмес."
             ),
+            "image": f"images/{item_id}.jpg",
         }
 
 
@@ -499,7 +500,55 @@ footer{
             <h2>{{ category }}</h2>
         </div>
 
-        <div class="grid">
+        <div class="grid">  {% for category, dishes in menu.items() %}
+            <section class="category-section">
+        
+                <div class="category-header">
+                    <img class="category-image"
+                         src="{{ category_images[category] }}"
+                         alt="{{ category }}">
+                    <h2>{{ category }}</h2>
+                </div>
+        
+                <div class="grid">
+              {% for dish in dishes %}
+    <div class="card dish-card">
+
+        <img src="/static/images/{{ dish.id }}.jpg"
+             alt="{{ dish.name }}"
+             class="dish-image">
+
+        <h3>{{ dish.name }}</h3>
+        
+                        <div class="composition">
+                            <strong>Курамы:</strong>
+                            {{ dish.composition }}
+                        </div>
+        
+                        <div class="price">
+                            {{ dish.price }} сом
+                        </div>
+        
+                        <form action="/add" method="POST">
+                            <input type="hidden" name="item_id"
+                                   value="{{ dish.id }}">
+                            <button type="submit">Себетке кошуу</button>
+                        </form>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endfor %}
+        
+        {% elif page == 'cart' %}
+        
+            <h2>🛒 Сиздин себетиңиз</h2>
+        
+            {% if cart_items %}
+            <div class="cart-box">
+        
+                {% for item in cart_items %}
+                <div class="cart-row">
             {% for dish in dishes %}
             <div class="card dish-card">
                 <h3>{{ dish.name }}</h3>
