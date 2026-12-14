@@ -1,9 +1,11 @@
 import base64
+import os
 from urllib.parse import quote
 
 from flask import (
     Flask, request, redirect, url_for,
-    session, render_template_string
+    session, render_template_string,
+    send_from_directory, abort
 )
 
 app = Flask(__name__)
@@ -261,6 +263,77 @@ CATEGORY_IMAGES = {
 }
 
 # =========================
+# ТАМАКТАРДЫН СҮРӨТТӨРҮ
+# static/images/ папкасына <item_id>.jpg салсаңыз, ошол көрүнөт.
+# Сүрөт жок болсо — автоматтык сүрөтчө көрүнөт.
+# =========================
+
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def make_dish_image(emoji, title):
+    safe_title = (
+        title.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+    svg = f"""
+    <svg xmlns="http://www.w3.org/2000/svg"
+         width="400" height="240" viewBox="0 0 400 240">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#fff0c9"/>
+          <stop offset="100%" stop-color="#f4c77c"/>
+        </linearGradient>
+      </defs>
+      <rect width="400" height="240" fill="url(#bg)"/>
+      <circle cx="330" cy="40" r="70" fill="#ffffff" opacity=".22"/>
+      <circle cx="50" cy="205" r="75" fill="#ffffff" opacity=".20"/>
+      <text x="200" y="135" text-anchor="middle"
+            font-size="90">{emoji}</text>
+      <text x="200" y="205" text-anchor="middle"
+            font-size="20" font-family="Arial"
+            font-weight="bold" fill="#56391e">{safe_title}</text>
+    </svg>
+    """
+
+    encoded = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return "data:image/svg+xml;base64," + encoded
+
+
+def find_dish_photo(item_id):
+    """Сүрөттү static/images папкасынан, же негизги папкадан издейт.
+    hotdog.jpg, hotdog.jpeg, hotdog.jpg.jpg сыяктуу аттарды тааныйт."""
+    search_dirs = [
+        os.path.join(app.static_folder, "images"),
+        app.root_path,
+    ]
+
+    prefix = item_id.lower() + "."
+
+    for folder in search_dirs:
+        if not os.path.isdir(folder):
+            continue
+
+        for filename in sorted(os.listdir(folder)):
+            name = filename.lower()
+
+            if name.startswith(prefix) and name.endswith(IMAGE_EXTENSIONS):
+                return folder, filename
+
+    return None
+
+
+def get_dish_image(dish):
+    if find_dish_photo(dish["id"]):
+        return url_for("dish_photo", item_id=dish["id"])
+
+    emoji = CATEGORY_EMOJI.get(dish["category"], "🍽️")
+    return make_dish_image(emoji, dish["name"])
+
+
+# =========================
 # ТАМАКТАРДЫ ДАЯРДОО
 # =========================
 
@@ -276,7 +349,6 @@ for category, dishes in MENU.items():
             "composition": DISH_DETAILS.get(
                 item_id, "Курамы көрсөтүлгөн эмес."
             ),
-            "image": f"images/{item_id}.jpg",
         }
 
 
@@ -373,6 +445,27 @@ main{
     box-shadow:0 4px 14px #0000000d;
     overflow:hidden;
 }
+.dish-image{
+    display:block;
+    width:100%;
+    height:160px;
+    object-fit:cover;
+    border-radius:10px;
+    margin-bottom:10px;
+    background:#f4e7cc;
+}
+.cart-thumb{
+    width:56px;
+    height:56px;
+    object-fit:cover;
+    border-radius:8px;
+    flex-shrink:0;
+}
+.cart-info{
+    display:flex;
+    align-items:center;
+    gap:12px;
+}
 .card h3{
     margin:0 0 9px;
     color:#183b2b;
@@ -457,6 +550,7 @@ footer{
   .composition{font-size:12px}
   .card button{font-size:13px;padding:10px 6px}
   .category-image{width:100px;height:72px}
+  .dish-image{height:110px}
 }
 @media(max-width:360px){
   .grid{grid-template-columns:1fr}
@@ -500,57 +594,15 @@ footer{
             <h2>{{ category }}</h2>
         </div>
 
-        <div class="grid">  {% for category, dishes in menu.items() %}
-            <section class="category-section">
-        
-                <div class="category-header">
-                    <img class="category-image"
-                         src="{{ category_images[category] }}"
-                         alt="{{ category }}">
-                    <h2>{{ category }}</h2>
-                </div>
-        
-                <div class="grid">
-              {% for dish in dishes %}
-    <div class="card dish-card">
-
-        <img src="/static/images/{{ dish.id }}.jpg"
-             alt="{{ dish.name }}"
-             class="dish-image">
-
-        <h3>{{ dish.name }}</h3>
-        
-                        <div class="composition">
-                            <strong>Курамы:</strong>
-                            {{ dish.composition }}
-                        </div>
-        
-                        <div class="price">
-                            {{ dish.price }} сом
-                        </div>
-        
-                        <form action="/add" method="POST">
-                            <input type="hidden" name="item_id"
-                                   value="{{ dish.id }}">
-                            <button type="submit">Себетке кошуу</button>
-                        </form>
-                    </div>
-                    {% endfor %}
-                </div>
-            </section>
-            {% endfor %}
-        
-        {% elif page == 'cart' %}
-        
-            <h2>🛒 Сиздин себетиңиз</h2>
-        
-            {% if cart_items %}
-            <div class="cart-box">
-        
-                {% for item in cart_items %}
-                <div class="cart-row">
+        <div class="grid">
             {% for dish in dishes %}
             <div class="card dish-card">
+
+                <img src="{{ dish.image }}"
+                     alt="{{ dish.name }}"
+                     class="dish-image"
+                     loading="lazy">
+
                 <h3>{{ dish.name }}</h3>
 
                 <div class="composition">
@@ -582,9 +634,13 @@ footer{
 
         {% for item in cart_items %}
         <div class="cart-row">
-            <div>
-                <strong>{{ item.name }}</strong><br>
-                {{ item.price }} сом × {{ item.quantity }}
+            <div class="cart-info">
+                <img class="cart-thumb" src="{{ item.image }}"
+                     alt="{{ item.name }}">
+                <div>
+                    <strong>{{ item.name }}</strong><br>
+                    {{ item.price }} сом × {{ item.quantity }}
+                </div>
             </div>
 
             <div>
@@ -733,6 +789,7 @@ def make_cart_items():
 
         result.append({
             **dish,
+            "image": get_dish_image(dish),
             "quantity": quantity,
             "subtotal": subtotal,
         })
@@ -750,7 +807,8 @@ def index():
 
     for category, dishes in MENU.items():
         menu[category] = [
-            ITEMS[item_id] for item_id, name, price in dishes
+            {**ITEMS[item_id], "image": get_dish_image(ITEMS[item_id])}
+            for item_id, name, price in dishes
         ]
 
     return render_template_string(
@@ -760,6 +818,24 @@ def index():
         category_images=CATEGORY_IMAGES,
         cart_count=cart_count(),
     )
+
+
+# =========================
+# ТАМАКТЫН СҮРӨТҮ
+# =========================
+
+@app.route("/photo/<item_id>")
+def dish_photo(item_id):
+    if item_id not in ITEMS:
+        abort(404)
+
+    found = find_dish_photo(item_id)
+
+    if not found:
+        abort(404)
+
+    folder, filename = found
+    return send_from_directory(folder, filename, max_age=3600)
 
 
 # =========================
